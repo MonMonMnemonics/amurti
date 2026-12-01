@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useRef } from 'react';
 import { BarcodeDetector } from 'barcode-detector/ponyfill';
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import testModel from '../assets/nikola-marine.glb?url';
 
 const VIEW_W = 640;
 const VIEW_H = 480;
@@ -76,6 +78,7 @@ function QRTracker() {
         const video = videoRef.current!;
         const overlay = overlayRef.current!;
         const canvas = canvasRef.current!;
+        const loader = new GLTFLoader();
 
         const ctx = overlay.getContext('2d')!;
         const detector = new BarcodeDetector({ formats: ['qr_code'] });
@@ -104,11 +107,25 @@ function QRTracker() {
         scene.add(anchor);
 
         // -------------------------- CUBE TESTING --------------------------
+        /*
         const size = 0.05;
         const boxGeo = new THREE.BoxGeometry(size, size, size);
         boxGeo.translate(0, 0, 0.02);
         const box = new THREE.Mesh(boxGeo, new THREE.MeshStandardMaterial({ color: 0xff5533 }));
         anchor.add(box);
+        */
+
+        loader.load(testModel, 
+            (data) => {
+                data.scene.scale.multiplyScalar(0.001);
+                data.scene.position.set(0, 0, 0);
+                data.scene.rotation.set(Math.PI / 2, 0, 0);
+
+                anchor.add(data.scene);
+            }, 
+            (xhr) => console.log((xhr.loaded / xhr.total) * 100 + '% loaded'),
+            (error) => console.error('An error happened:', error)
+        );
 
         anchor.add(
             new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, 0), 0.2, 0x3399ff)
@@ -176,7 +193,7 @@ function QRTracker() {
             cancelAnimationFrame(raf);
             stream?.getTracks().forEach((t) => t.stop());
             renderer.dispose();
-            boxGeo.dispose();
+            //boxGeo.dispose();
         };
     }, []);
 
