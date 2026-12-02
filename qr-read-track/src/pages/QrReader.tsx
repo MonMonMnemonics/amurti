@@ -13,6 +13,72 @@ const DEFAULT_H = 10;
 
 const CAMERA_FOV = 60;
 
+const REAL_MOVEMENT_NOISE = 0.01;
+const CAMERA_INTRINSIC_JITTER = 3;
+const BUFFER_LOST_DETECTION_TIME = 500; // IN MILISECOND
+
+class KalmanFilter {
+    private readonly R: number;
+    private readonly Q: number;
+    private readonly A: number;
+    private readonly C: number;
+    private cov: number;
+    private x: number;
+
+    constructor(R = 3, Q = 0.01) {
+        this.R = R; // MEASUREMENT NOISE
+        this.Q = Q; // PROCESS NOISE
+        this.A = 1;
+        this.C = 1;
+        this.cov = NaN;
+        this.x = NaN;
+    }
+
+    filter(measurement: number) {
+        if (isNaN(this.x)) {
+            this.x = (1 / this.C) * measurement;
+            this.cov = (1 / this.C) * this.R * (1 / this.C);
+        } else {
+            const predX = this.A * this.x;
+            const predCov = this.A * this.cov * this.A + this.Q;
+            const K = predCov * this.C * (1 / (this.C * predCov * this.C + this.R));
+
+            this.x = predX + K * (measurement - this.C * predX);
+            this.cov = predCov - K * this.C * predCov;
+        }
+
+        return this.x;
+    }
+
+    reset() {
+        this.x = NaN;
+        this.cov = NaN;
+    }
+}
+
+const cornerFilter = [
+    // BL
+    {
+        x: new KalmanFilter(REAL_MOVEMENT_NOISE, CAMERA_INTRINSIC_JITTER),
+        y: new KalmanFilter(REAL_MOVEMENT_NOISE, CAMERA_INTRINSIC_JITTER),
+    },
+    // BR
+    {
+        x: new KalmanFilter(REAL_MOVEMENT_NOISE, CAMERA_INTRINSIC_JITTER),
+        y: new KalmanFilter(REAL_MOVEMENT_NOISE, CAMERA_INTRINSIC_JITTER),
+    },
+    // TR
+    {
+        x: new KalmanFilter(REAL_MOVEMENT_NOISE, CAMERA_INTRINSIC_JITTER),
+        y: new KalmanFilter(REAL_MOVEMENT_NOISE, CAMERA_INTRINSIC_JITTER),
+    },
+    // TL
+    {
+        x: new KalmanFilter(REAL_MOVEMENT_NOISE, CAMERA_INTRINSIC_JITTER),
+        y: new KalmanFilter(REAL_MOVEMENT_NOISE, CAMERA_INTRINSIC_JITTER),
+    }
+]
+
 function anchorToPaper(
         object: THREE.Object3D, 
         camera: THREE.PerspectiveCamera, 
@@ -88,6 +154,8 @@ function QRTracker() {
         let stopped = false;
         let busy = false;
 
+        let lastDetectionTime: number = 0;
+
         // -------------------------- THREE JS SETUP --------------------------
         const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
         renderer.setPixelRatio(1);
@@ -148,7 +216,10 @@ function QRTracker() {
                     ctx.lineWidth = Math.max(3, w / 200);
 
                     if (codes.length > 0) {
-                        const pts = codes[0].cornerPoints.reverse();
+                        const pts = codes[0].cornerPoints.reverse().map((pt, idx) => ({
+                            x: cornerFilter[idx].x.filter(pt.x),
+                            y: cornerFilter[idx].x.filter(pt.y),
+                        }));
 
                         ctx.strokeStyle = 'lime';
                         ctx.beginPath();
@@ -156,11 +227,22 @@ function QRTracker() {
                         ctx.closePath();
                         ctx.stroke();
 
-                        const matches = codes[0].rawValue.trim().match(/^(\d+),\s*(\d+)$/) || [DEFAULT_W, DEFAULT_H];
-                        anchorToPaper(anchor, camera, pts.map(pt => [pt.x, pt.y]), Number(matches[1])/100, Number(matches[2])/100, VIEW_W, VIEW_H); 
+                        const qrVal = codes[0].rawValue.trim();
+
+                        if (Number.isFinite(Number(qrVal)) && (qrVal.length % 2 == 0)) {
+                            anchorToPaper(anchor, camera, pts.map(pt => [pt.x, pt.y]), Number(qrVal.slice(0, qrVal.length/2))/100, Number(qrVal.slice(qrVal.length/2))/100, VIEW_W, VIEW_H); 
+                        } else {
+                            anchorToPaper(anchor, camera, pts.map(pt => [pt.x, pt.y]), DEFAULT_W/100, DEFAULT_H/100, VIEW_W, VIEW_H); 
+                        }
+                        
                         anchor.visible = true;
-                    } else {
+                        lastDetectionTime = performance.now();
+                    } else if (performance.now() - lastDetectionTime >= BUFFER_LOST_DETECTION_TIME) {
                         anchor.visible = false;
+                        for (const filter of cornerFilter) {
+                            filter.x.reset();
+                            filter.y.reset();
+                        }
                     }
 
                     renderer.render(scene, camera);

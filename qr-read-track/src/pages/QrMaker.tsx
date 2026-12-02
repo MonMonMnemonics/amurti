@@ -11,7 +11,7 @@ export default function QrMaker() {
 
     const qr = useMemo(() => {
         try {
-            const q = QRCode.create(sizeCm.toString() + ',' + sizeCm.toString(), { errorCorrectionLevel: ec });
+            const q = QRCode.create(Math.round(sizeCm).toString() + Math.round(sizeCm).toString(), { errorCorrectionLevel: ec });
             return { n: q.modules.size, data: q.modules.data as Uint8Array };
         } catch {
             return null;
@@ -80,10 +80,10 @@ export default function QrMaker() {
                 <label>
                     Error correction
                     <select value={ec} onChange={(e) => setEc(e.target.value as EC)} style={{ width: '100%' }}>
-                        <option value='L'>L (7%), fewest modules</option>
+                        <option value='L'>L (7%), fewest modules, long range</option>
                         <option value='M'>M (15%)</option>
                         <option value='Q'>Q (25%)</option>
-                        <option value='H'>H (30%), most damage tolerant</option>
+                        <option value='H'>H (30%), most damage tolerant, short range</option>
                     </select>
                 </label>
 
